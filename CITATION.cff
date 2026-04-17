@@ -1,0 +1,19 @@
+cff-version: 1.2.0
+message: "If you use CosmoTwin Kernel, please cite the accompanying manuscript and this software release."
+title: "CosmoTwin Kernel: A Modular Differentiable Physics Engine for Inertial-Drag Modeling"
+type: software
+authors:
+  - family-names: Malik
+    given-names: Manish
+version: 0.1.0
+date-released: 2026-04-17
+license: MIT
+repository-code: "https://github.com/manishmalik/cosmotwin-kernel"
+abstract: "A JAX/Diffrax differentiable physics engine for early dark energy, interacting dark-sector inertial drag, linear growth, spacecraft trajectory corrections, and YAML-configurable digital-twin plugins."
+preferred-citation:
+  type: article
+  title: "A Modular Differentiable Physics Engine for Inertial-Drag Modeling: Bridging Cosmological Scalar Fields to Multi-Domain Digital Twins"
+  authors:
+    - family-names: Malik
+      given-names: Manish
+  year: 2026

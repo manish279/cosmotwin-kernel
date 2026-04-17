@@ -1,0 +1,54 @@
+name: default-mse-ede-drag
+
+cosmology:
+  N_start: -9.5
+  N_end: 0.0
+  n_eval: 900
+  Omega_m0: 0.315
+  Omega_r0: 0.000092
+  Omega_lambda0: 0.685
+  scalar_drag_eps: 1.0e-4
+  scalar_drag_cap: 1.0e4
+  initial:
+    phi: 0.0
+    pi: 1.0e-3
+
+potential:
+  type: mse_ede
+  parameters:
+    V0: 3.0e8
+    lambda: 8.0
+    A: 0.25
+    phi_c: 0.15
+    sigma: 0.08
+
+interaction:
+  type: beta_h_de
+  parameters:
+    beta: 0.01
+
+integrator:
+  solver: kvaerno5
+  rtol: 1.0e-6
+  atol: 1.0e-9
+  max_steps: 100000
+
+perturbations:
+  drag_backreaction: 1.0
+  effective_gravity: 1.0
+
+trajectory:
+  use_background: true
+  mu: 1.32712440018e20
+  H0_km_s_Mpc: 67.4
+  cosmological_drag_scale: 1.0
+  N0: 0.0
+  n_eval: 1200
+
+ensemble:
+  ranges:
+    V0: [1.0e6, 1.0e10]
+    lambda: [5.0, 12.0]
+    A: [0.0, 0.6]
+    sigma: [0.03, 0.2]
+    beta: [-0.02, 0.02]

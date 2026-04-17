@@ -1,0 +1,43 @@
+name: climate-style-inertial-feedback-demo
+
+description: >
+  Demonstrates the same YAML expression plugin mechanism for an
+  ocean-atmosphere inertial feedback toy model.  The CosmoTwin cosmology
+  solver still expects scalar-field variables; here phi is interpreted as a
+  slow ocean heat-content anomaly and rho_m as an atmosphere reservoir proxy.
+
+cosmology:
+  N_start: -2.0
+  N_end: 2.0
+  n_eval: 500
+  Omega_m0: 0.3
+  Omega_r0: 0.0
+  Omega_lambda0: 0.7
+  initial:
+    phi: 0.05
+    pi: 0.0
+
+potential:
+  type: custom
+  parameters:
+    a: 0.01
+    b: 0.02
+    c: 0.001
+    d: 1.0
+    phi_star: 0.0
+    phi_c: 0.0
+    seasonal_amp: 0.0001
+  expression: "V = a * phi^4 + b * phi^2 + c * exp(-d * (phi - phi_c)^2) + seasonal_amp * sin(N)"
+  derivative: "4*a*phi^3 + 2*b*phi - 2*c*d*(phi - phi_c)*exp(-d*(phi - phi_c)^2)"
+
+interaction:
+  type: q_term
+  parameters:
+    beta: 0.008
+  form: "Q = beta * rho_ocean * rho_atm"
+
+integrator:
+  solver: tsit5
+  rtol: 1.0e-6
+  atol: 1.0e-9
+  max_steps: 100000
