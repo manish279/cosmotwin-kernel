@@ -1,10 +1,11 @@
-"""First response-matrix eta comparison: LambdaCDM vs single-field MSE-EDE.
+"""η comparison with real Planck / DESI / SH0ES compressed residuals.
 
-This is the diagnostic gate from the CosmoTwin research plan:
-  If eta_M1 - eta_M0 is informative on the H0 / f_EDE direction,
-  the response-matrix program is worth continuing.
+M0 = ΛCDM (A=0)
+M1 = single-field MSE-EDE
 
-Run from repo root:
+Residual R = data - model_prediction from likelihood.predict_tension_vector.
+
+Run:
   python examples/eta_comparison.py
 """
 
@@ -21,109 +22,117 @@ jax.config.update("jax_enable_x64", True)
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from background import simulate_background
-from integrators import SolverConfig
-from interactions import NoInteraction
-from observables import default_observable_vector, f_EDE_peak
-from plugins import build_plugins, load_yaml_config
-from potentials import MSEEDEPotential
-from response_matrix import analyze_response, compare_model_families
+from cosmotwin.background import simulate_background
+from cosmotwin.data_vectors import h0_tension_sigma, tension_data_vector
+from cosmotwin.integrators import SolverConfig
+from cosmotwin.interactions import NoInteraction
+from cosmotwin.likelihood import (
+    evaluate_compressed_likelihood,
+    residual_for_response_matrix,
+)
+from cosmotwin.plugins import build_plugins, load_yaml_config
+from cosmotwin.potentials import MSEEDEPotential
+from cosmotwin.perturbations import simulate_perturbations
+from cosmotwin.response_matrix import analyze_response, compare_model_families
 
 
-def run_bg(config_path: Path, solver: SolverConfig):
+def run_model(config_path: Path, solver: SolverConfig):
     cfg = load_yaml_config(config_path)
     pot, inter = build_plugins(cfg)
-    return simulate_background(cfg, pot, inter, solver), cfg
+    bg = simulate_background(cfg, pot, inter, solver)
+    pert = simulate_perturbations(cfg, bg, solver)
+    return bg, pert, cfg
 
 
 def main():
     solver = SolverConfig(rtol=1e-5, atol=1e-8, max_steps=80000)
+    data = tension_data_vector()
 
-    bg_lcdm, _ = run_bg(ROOT / "lcdm.yaml", solver)
-    bg_mse, cfg_mse = run_bg(ROOT / "default_cosmology.yaml", solver)
+    print("=== Compressed data vector ===")
+    print("Source:", data.source)
+    for n, v, s in zip(data.names, data.values, data.sigma):
+        print(f"  {n:12s} = {float(v):8.4f} ± {float(s):.4f}")
+    print(f"Planck vs SH0ES tension ≈ {h0_tension_sigma():.2f} σ")
 
-    obs_lcdm = default_observable_vector(bg_lcdm)
-    obs_mse = default_observable_vector(bg_mse)
+    bg0, pert0, _ = run_model(ROOT / "lcdm.yaml", solver)
+    bg1, pert1, cfg1 = run_model(ROOT / "default_cosmology.yaml", solver)
 
-    print("=== Observable vectors ===")
-    print("LCDM:", obs_lcdm.as_dict())
-    print("MSE :", obs_mse.as_dict())
-    print(f"f_EDE peak (MSE) = {float(f_EDE_peak(bg_mse)):.4f}")
+    like0 = evaluate_compressed_likelihood(bg0, pert0)
+    like1 = evaluate_compressed_likelihood(bg1, pert1)
+    print("\n=== Compressed χ² ===")
+    print(f"  M0 ΛCDM  χ² = {float(like0.chi2):.3f}")
+    print(f"  M1 MSE    χ² = {float(like1.chi2):.3f}")
+    print("  M0 residual:", like0.summary()["residual"])
+    print("  M1 residual:", like1.summary()["residual"])
+    print("  M1 prediction:", like1.summary()["prediction"])
 
-    # Residual of MSE relative to LCDM (proxy for 'what LCDM fails to explain'
-    # when the true universe is MSE-like). In a real analysis residual comes
-    # from data - model_LCDM.
-    residual = obs_mse.values - obs_lcdm.values
-    # Diagonal covariance with 5% relative errors (placeholder).
-    cov = jnp.diag((0.05 * jnp.maximum(jnp.abs(obs_lcdm.values), 1e-3)) ** 2)
+    # Residual of LCDM against data — what EDE tries to explain
+    residual, cov, obs_names = residual_for_response_matrix(bg0, pert0)
 
-    # Parameter vector for MSE model: (V0, lambda, A)
     theta0 = jnp.array([
-        float(cfg_mse["potential"]["parameters"]["V0"]),
-        float(cfg_mse["potential"]["parameters"]["lambda"]),
-        float(cfg_mse["potential"]["parameters"]["A"]),
+        float(cfg1["potential"]["parameters"]["V0"]),
+        float(cfg1["potential"]["parameters"]["lambda"]),
+        float(cfg1["potential"]["parameters"]["A"]),
     ])
     theta_names = ("V0", "lambda", "A")
 
-    def observable_fn(theta):
+    def mse_observable_fn(theta):
         pot = MSEEDEPotential(
             params={
                 "V0": theta[0],
                 "lambda": theta[1],
                 "A": theta[2],
-                "phi_c": float(cfg_mse["potential"]["parameters"].get("phi_c", 0.15)),
-                "sigma": float(cfg_mse["potential"]["parameters"].get("sigma", 0.08)),
+                "phi_c": float(cfg1["potential"]["parameters"].get("phi_c", 0.15)),
+                "sigma": float(cfg1["potential"]["parameters"].get("sigma", 0.08)),
             }
         )
-        bg = simulate_background(cfg_mse, pot, NoInteraction(), solver)
-        return default_observable_vector(bg).values
+        bg = simulate_background(cfg1, pot, NoInteraction(), solver)
+        pert = simulate_perturbations(cfg1, bg, solver)
+        from cosmotwin.likelihood import predict_tension_vector
 
-    print("\n=== Response matrix (MSE model) ===")
-    result = analyze_response(
-        observable_fn=observable_fn,
-        theta=theta0,
-        theta_names=theta_names,
-        obs_names=obs_mse.names,
-        residual=residual,
-        covariance=cov,
-    )
-    summary = result.summary()
-    print(f"eta = {summary['eta']:.4f}")
-    print(f"rank_estimate = {summary['rank_estimate']}")
-    print(f"delta_theta = {summary['delta_theta']}")
-    print(f"singular_values = {summary['singular_values']}")
+        return predict_tension_vector(bg, pert)
 
-    # LCDM has no free EDE params — treat as zero-column response for comparison.
-    print("\n=== Model family comparison ===")
-    # For LCDM we use a dummy constant observable_fn so J~0 → eta~0.
     def lcdm_fn(theta):
-        return obs_lcdm.values
+        from cosmotwin.likelihood import predict_tension_vector
 
+        return predict_tension_vector(bg0, pert0)
+
+    print("\n=== Response matrix η (residual = data − ΛCDM) ===")
     models = {
         "M0_LCDM": {
             "observable_fn": lcdm_fn,
             "theta": jnp.array([0.0]),
             "theta_names": ("dummy",),
-            "obs_names": obs_lcdm.names,
+            "obs_names": obs_names,
         },
         "M1_MSE": {
-            "observable_fn": observable_fn,
+            "observable_fn": mse_observable_fn,
             "theta": theta0,
             "theta_names": theta_names,
-            "obs_names": obs_mse.names,
+            "obs_names": obs_names,
         },
     }
     comparison = compare_model_families(models, residual=residual, covariance=cov)
     for name, stats in comparison.items():
-        print(f"  {name}: eta={stats['eta']:.4f}, rank={stats['rank_estimate']}")
+        print(f"  {name}: eta={stats['eta']:.4f}, rank≈{stats['rank_estimate']}")
 
-    eta_m0 = comparison["M0_LCDM"]["eta"]
-    eta_m1 = comparison["M1_MSE"]["eta"]
-    print(f"\nDelta eta (M1 - M0) = {eta_m1 - eta_m0:.4f}")
-    if eta_m1 - eta_m0 > 0.1:
-        print("PASS: response matrix is informative on this residual direction.")
+    res_m1 = analyze_response(
+        observable_fn=mse_observable_fn,
+        theta=theta0,
+        theta_names=theta_names,
+        obs_names=obs_names,
+        residual=residual,
+        covariance=cov,
+    )
+    print("  M1 delta_theta:", res_m1.summary()["delta_theta"])
+    print("  M1 singular_values:", res_m1.summary()["singular_values"])
+
+    delta_eta = comparison["M1_MSE"]["eta"] - comparison["M0_LCDM"]["eta"]
+    print(f"\nΔη (M1 − M0) = {delta_eta:.4f}")
+    if delta_eta > 0.05:
+        print("Informative: MSE response captures part of the residual pattern.")
     else:
-        print("NOTE: small Delta eta — check residual definition / observable set.")
+        print("Small Δη — retune A/λ or expand observable set (BAO ratios next).")
 
 
 if __name__ == "__main__":
