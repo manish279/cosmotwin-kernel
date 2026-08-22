@@ -1,0 +1,38 @@
+name: lcdm-baseline
+
+# Pure LambdaCDM limit: A=0 kills the EDE Gaussian bump; beta=0 kills drag.
+
+cosmology:
+  N_start: -9.5
+  N_end: 0.0
+  n_eval: 600
+  Omega_m0: 0.315
+  Omega_r0: 0.000092
+  Omega_lambda0: 0.685
+  scalar_drag_eps: 1.0e-4
+  scalar_drag_cap: 1.0e4
+  initial:
+    phi: 0.0
+    pi: 1.0e-8
+
+potential:
+  type: mse_ede
+  parameters:
+    V0: 1.0e-20
+    lambda: 1.0
+    A: 0.0
+    phi_c: 0.0
+    sigma: 1.0
+
+interaction:
+  type: none
+
+integrator:
+  solver: kvaerno5
+  rtol: 1.0e-6
+  atol: 1.0e-9
+  max_steps: 100000
+
+perturbations:
+  drag_backreaction: 0.0
+  effective_gravity: 1.0
