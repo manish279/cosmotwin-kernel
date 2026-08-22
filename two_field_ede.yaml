@@ -1,10 +1,10 @@
 name: two-field-axion-ede-poulin-2026
 
-# Matches Poulin et al. arXiv:2604.13535 parameterization:
+# Poulin et al. arXiv:2604.13535 form in CosmoTwin H0=1 units:
 #   V_i(φ_i) = m_i² f_i² [1 - cos(φ_i/f_i)]^n
 #   n = 3, θ_i = φ_i/f_i = 2.8, θ̇_i = 0
-# Phenomenological targets per field: f_EDE^i, log10 z_c^i
-# Redshift bins for N_ax=2: log10 z_c ∈ [3, 3.75] and [3.75, 4.5]
+# Note: m, f here are effective parameters in reduced-Planck / H0=1 units,
+# not particle-physics eV values. Shooting to (f_EDE, z_c) is a later upgrade.
 
 cosmology:
   N_start: -9.5
@@ -16,30 +16,30 @@ cosmology:
   scalar_drag_eps: 1.0e-4
   scalar_drag_cap: 1.0e4
   initial:
-    # θ_i = 2.8 → φ_i = θ_i * f_i ; set f_1 ≈ 0.05 (reduced Planck units example)
-    phi: 0.14
-    pi: 0.0
+    phi1: 0.56
+    pi1: 0.0
+    phi2: 0.42
+    pi2: 0.0
 
 potential:
   type: two_field_axion
-  # Field 1 — lower-z bin (log10 z_c ~ 3.3)
-  # Field 2 — higher-z bin (log10 z_c ~ 4.1)
   fields:
-    - m: 1.0e-27
-      f: 0.05
+    # Field 1 — later injection (lower z_c bin)
+    - m: 8000.0
+      f: 0.20
       n: 3.0
       f_EDE: 0.05
       log10_z_c: 3.3
       theta_i: 2.8
-    - m: 5.0e-27
-      f: 0.04
+    # Field 2 — earlier injection (higher z_c bin)
+    - m: 20000.0
+      f: 0.15
       n: 3.0
       f_EDE: 0.04
       log10_z_c: 4.1
       theta_i: 2.8
-  # Frozen second-field value for the current single-ODE compatibility layer
   parameters:
-    phi2_fixed: 0.112
+    phi2_fixed: 0.42
 
 interaction:
   type: none
