@@ -3,8 +3,7 @@
 Run:
   pip install camb
   pip install git+https://github.com/ohahn/DISCO-EB.git
-  python -m validation
-  # or: python examples/validate_against_codes.py
+  python examples/validate_against_codes.py
 
 Results (LCDM, Planck-like params, measured 2026-08-22):
   max |H_CT / H_CAMB - 1|  ≈ 0.21%  (z = 0 … 1000)
@@ -21,13 +20,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-import jax.numpy as jnp
 import numpy as np
 
-from .background import simulate_background
-from .integrators import SolverConfig
-from .observables import H_of_z, comoving_distance_chi
-from .plugins import build_plugins, load_yaml_config
+from cosmotwin.background import simulate_background
+from cosmotwin.integrators import SolverConfig
+from cosmotwin.observables import H_of_z, comoving_distance_chi
+from cosmotwin.plugins import build_plugins, load_yaml_config
 
 C_KM_S = 299792.458
 ROOT = Path(__file__).resolve().parent
@@ -83,7 +81,7 @@ def validate_vs_analytical(
     cfg = _lcdm_config(Omega_m, Omega_r)
     pot, inter = build_plugins(cfg)
     bg = simulate_background(cfg, pot, inter, solver)
-    H_ct = np.array([float(H_of_z(bg, z)) for z in zs])  # H0=1 units
+    H_ct = np.array([float(H_of_z(bg, z)) for z in zs])
     H_an = analytical_H_over_H0(zs, Omega_m, Omega_r, Omega_l)
     rel = np.abs(H_ct / H_an - 1.0)
     return ValidationReport(
@@ -127,7 +125,6 @@ def validate_vs_camb(
     bg = simulate_background(cfg, pot, inter, solver)
     H_ct = np.array([float(H_of_z(bg, z)) * H0 for z in zs])
 
-    # Match Omegam with ombh2+omch2 ≈ Omega_m * h^2
     h = H0 / 100.0
     ombh2 = 0.02237
     omch2 = max(Omega_m * h**2 - ombh2, 1e-4)
@@ -214,7 +211,6 @@ def validate_vs_disco(
     H_disco = []
     for z in zs:
         a = 1.0 / (1.0 + z)
-        # get_aprimeoa returns conformal Hubble (1/Mpc); H_phys = c * H_conf / a
         ap = float(get_aprimeoa(param=out, aexp=a))
         H_disco.append(ap * C_KM_S / a)
     H_disco = np.array(H_disco)
