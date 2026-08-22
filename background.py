@@ -1,4 +1,9 @@
-"""Background FRW + scalar-field dynamics in N = ln(a)."""
+"""Background FRW + scalar-field dynamics in N = ln(a).
+
+Hardened for jax.grad / jax.jacobian:
+- All Python control flow and float() extraction stay outside traced paths.
+- RHS and diagnostics are pure jnp (no Python if/max on tracers).
+"""
 
 from __future__ import annotations
 
@@ -49,7 +54,11 @@ class BackgroundResult:
 
 
 def density_config(cosmology: Mapping) -> tuple[float, float, float]:
-    """Return present-day densities in reduced Planck units with H0=1."""
+    """Return present-day densities in reduced Planck units with H0=1.
+
+    Pure Python / static extraction — never call this inside a jax-transformed
+    function on traced values.
+    """
 
     if "rho_m0" in cosmology:
         rho_m0 = float(cosmology["rho_m0"])
@@ -67,16 +76,25 @@ def density_config(cosmology: Mapping) -> tuple[float, float, float]:
 
 
 def initial_background_state(cosmology: Mapping):
-    """Build initial [phi, dphi/dN, rho_m, rho_r] at N_start."""
+    """Build initial [phi, dphi/dN, rho_m, rho_r] at N_start.
+
+    All arithmetic that could involve arrays is done with pure Python floats
+    so that the returned array is a static initial condition for Diffrax.
+    """
 
     N_start = float(cosmology.get("N_start", -9.5))
     rho_m0, rho_r0, _ = density_config(cosmology)
-    initial = cosmology.get("initial", {})
+    initial = cosmology.get("initial", {}) or {}
     phi0 = float(initial.get("phi", 0.0))
     pi0 = float(initial.get("pi", 1.0e-6))
-    rho_m = float(initial.get("rho_m", rho_m0 * jnp.exp(-3.0 * N_start)))
-    rho_r = float(initial.get("rho_r", rho_r0 * jnp.exp(-4.0 * N_start)))
-    return jnp.asarray([phi0, pi0, rho_m, rho_r])
+    # Use Python math for the default scaling so float() never wraps a tracer.
+    import math
+
+    rho_m_default = rho_m0 * math.exp(-3.0 * N_start)
+    rho_r_default = rho_r0 * math.exp(-4.0 * N_start)
+    rho_m = float(initial.get("rho_m", rho_m_default))
+    rho_r = float(initial.get("rho_r", rho_r_default))
+    return jnp.asarray([phi0, pi0, rho_m, rho_r], dtype=jnp.float64)
 
 
 def background_diagnostics(
@@ -86,10 +104,14 @@ def background_diagnostics(
     interaction: Interaction,
     rho_lambda: float,
 ) -> dict[str, jax.Array]:
-    """Compute derived FRW quantities for a single background state."""
+    """Compute derived FRW quantities for a single background state.
+
+    Pure jnp — safe under jax.grad / vmap / jit.
+    """
 
     phi, pi, rho_m, rho_r = y
     V = potential.value(phi, N=N)
+    # Guard kinetic contribution so H^2 stays positive under large |pi|.
     denominator = jnp.maximum(3.0 - 0.5 * pi * pi, EPS)
     H2 = jnp.maximum((rho_m + rho_r + rho_lambda + V) / denominator, EPS)
     H = jnp.sqrt(H2)
@@ -123,7 +145,10 @@ def make_background_rhs(
     scalar_drag_eps: float = 1.0e-8,
     scalar_drag_cap: float = 1.0e4,
 ):
-    """Return RHS y' = f(N, y) for scalar-field + CDM + radiation."""
+    """Return RHS y' = f(N, y) for scalar-field + CDM + radiation.
+
+    Fully jnp / jax.lax compatible. No Python conditionals on tracers.
+    """
 
     def rhs(N, y, _args=None):
         phi, pi, rho_m, rho_r = y
@@ -134,16 +159,25 @@ def make_background_rhs(
         hprime_over_h = diag["H_prime_over_H"]
         q = diag["q"]
         dV_dphi = potential.gradient(phi, N=N)
-        signed_pi = jnp.where(pi >= 0.0, 1.0, -1.0) * jnp.maximum(jnp.abs(pi), scalar_drag_eps)
+
+        # Avoid division by zero in the optional scalar back-reaction term.
+        # signed_pi is always >= scalar_drag_eps in magnitude.
+        abs_pi = jnp.maximum(jnp.abs(pi), scalar_drag_eps)
+        signed_pi = jnp.where(pi >= 0.0, abs_pi, -abs_pi)
         scalar_source_raw = q / (jnp.maximum(H * H * H, EPS) * signed_pi)
         scalar_source = jnp.clip(scalar_source_raw, -scalar_drag_cap, scalar_drag_cap)
+
         dphi_dN = pi
-        dpi_dN = -(3.0 + hprime_over_h) * pi - dV_dphi / jnp.maximum(H2, EPS) + scalar_source
+        dpi_dN = (
+            -(3.0 + hprime_over_h) * pi
+            - dV_dphi / jnp.maximum(H2, EPS)
+            + scalar_source
+        )
         drho_m_dN = -3.0 * rho_m - interaction.q_over_h(
             N, H, rho_phi, rho_m, phi=phi, pi=pi
         )
         drho_r_dN = -4.0 * rho_r
-        return jnp.asarray([dphi_dN, dpi_dN, drho_m_dN, drho_r_dN])
+        return jnp.stack([dphi_dN, dpi_dN, drho_m_dN, drho_r_dN])
 
     return rhs
 
@@ -154,9 +188,14 @@ def simulate_background(
     interaction: Interaction,
     solver_config: SolverConfig,
 ) -> BackgroundResult:
-    """Integrate the background system across N = ln(a)."""
+    """Integrate the background system across N = ln(a).
 
-    cosmology = config.get("cosmology", {})
+    Config extraction is pure Python (static). The ODE path is fully
+    differentiable with respect to potential / interaction parameters that
+    enter through pure jnp functions.
+    """
+
+    cosmology = config.get("cosmology", {}) or {}
     N_start = float(cosmology.get("N_start", -9.5))
     N_end = float(cosmology.get("N_end", 0.0))
     n_eval = int(cosmology.get("n_eval", 800))
@@ -164,9 +203,12 @@ def simulate_background(
         raise ValueError("cosmology.N_end must be larger than cosmology.N_start.")
     if n_eval < 2:
         raise ValueError("cosmology.n_eval must be at least 2.")
+
     _, _, rho_lambda = density_config(cosmology)
     y0 = initial_background_state(cosmology)
+    # Static-length evaluation grid — no tracer-dependent shape.
     N_eval = jnp.linspace(N_start, N_end, n_eval)
+
     rhs = make_background_rhs(
         potential,
         interaction,
@@ -175,9 +217,13 @@ def simulate_background(
         scalar_drag_cap=float(cosmology.get("scalar_drag_cap", 1.0e4)),
     )
     ys = solve_ode(rhs, y0, N_start, N_end, N_eval, solver_config)
+
     diagnostics = jax.vmap(
-        lambda N, y: background_diagnostics(N, y, potential, interaction, rho_lambda)
+        lambda Ni, yi: background_diagnostics(
+            Ni, yi, potential, interaction, rho_lambda
+        )
     )(N_eval, ys)
+
     return BackgroundResult(
         N=N_eval,
         phi=ys[:, 0],
