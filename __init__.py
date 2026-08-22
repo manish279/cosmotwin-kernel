@@ -4,7 +4,7 @@ from jax import config as _jax_config
 
 _jax_config.update("jax_enable_x64", True)
 
-__version__ = "0.2.0"
+__version__ = "0.2.1"
 
 from .kernel import CosmoTwinKernel
 from .plugins import ConfigError, load_yaml_config
@@ -38,6 +38,19 @@ from .multifield import (
     simulate_multifield_background,
     parse_field_specs,
 )
+from .data_vectors import (
+    tension_data_vector,
+    planck_lcdm_compressed,
+    shoes_h0,
+    desi_dr2_bao_diagonal,
+    h0_tension_sigma,
+)
+from .likelihood import (
+    evaluate_compressed_likelihood,
+    residual_for_response_matrix,
+    CandlAdapter,
+    LikelihoodResult,
+)
 
 __all__ = [
     "CosmoTwinKernel",
@@ -63,4 +76,13 @@ __all__ = [
     "FieldSpec",
     "simulate_multifield_background",
     "parse_field_specs",
+    "tension_data_vector",
+    "planck_lcdm_compressed",
+    "shoes_h0",
+    "desi_dr2_bao_diagonal",
+    "h0_tension_sigma",
+    "evaluate_compressed_likelihood",
+    "residual_for_response_matrix",
+    "CandlAdapter",
+    "LikelihoodResult",
 ]
